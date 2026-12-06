@@ -28,7 +28,7 @@ func showCoverDialog(w fyne.Window, book database.Book) {
 
 	cover := canvas.NewImageFromImage(nil)
 	cover.FillMode = canvas.ImageFillContain
-	cover.SetMinSize(fyne.NewSize(280, 350))
+	cover.SetMinSize(fyne.NewSize(230, 240))
 
 	status := widget.NewLabel("Обложка отсутствует")
 

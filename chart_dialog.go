@@ -92,6 +92,6 @@ func showChartDialog(w fyne.Window) {
 		w,
 	)
 
-	d.Resize(fyne.NewSize(650, 450))
+	d.Resize(fyne.NewSize(650, 530))
 	d.Show()
 }
