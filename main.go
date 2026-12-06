@@ -18,12 +18,11 @@ func main() {
 	w := a.NewWindow("DataManager — Каталог книг")
 	w.Resize(fyne.NewSize(900, 600))
 
-	status := widget.NewLabel(
-		"Нет подключения к базе данных",
-	)
+	status := widget.NewLabel("Нет подключения к базе данных")
 
 	var books []database.Book
 	var filteredBooks []database.Book
+	var selectedBook *database.Book
 
 	// Таблица книг
 	table := widget.NewTable(
@@ -40,14 +39,18 @@ func main() {
 				headers := []string{
 					"ID", "Название книги", "Жанр",
 				}
-				label.TextStyle = fyne.TextStyle{
-					Bold: true,
-				}
+				label.TextStyle = fyne.TextStyle{Bold: true}
 				label.SetText(headers[id.Col])
 				return
 			}
 
 			label.TextStyle = fyne.TextStyle{}
+
+			if id.Row > len(filteredBooks) {
+				label.SetText("")
+				return
+			}
+
 			book := filteredBooks[id.Row-1]
 
 			switch id.Col {
@@ -80,7 +83,34 @@ func main() {
 
 	counter := widget.NewLabel("Записей: 0")
 
-	// Фильтрация книг
+	// Очистка выбранной записи
+	clearSelection := func() {
+		selectedBook = nil
+		edit.Disable()
+		remove.Disable()
+	}
+
+	// Выбор книги в таблице
+	table.OnSelected = func(id widget.TableCellID) {
+		if !database.IsConnected() ||
+			id.Row == 0 ||
+			id.Row > len(filteredBooks) {
+			clearSelection()
+			return
+		}
+
+		book := filteredBooks[id.Row-1]
+		selectedBook = &book
+
+		edit.Enable()
+		remove.Enable()
+	}
+
+	table.OnUnselected = func(id widget.TableCellID) {
+		clearSelection()
+	}
+
+	// Фильтрация книг по жанру
 	applyFilter := func() {
 		value := strings.ToLower(
 			strings.TrimSpace(filter.Text),
@@ -98,6 +128,7 @@ func main() {
 		}
 
 		table.UnselectAll()
+		clearSelection()
 		table.Refresh()
 
 		counter.SetText(fmt.Sprintf(
@@ -124,33 +155,34 @@ func main() {
 		applyFilter()
 	}
 
+	// Обновление таблицы
 	refresh.OnTapped = func() {
 		loadBooks()
 	}
 
-	// Управление доступностью кнопок
+	// Управление доступностью элементов интерфейса
 	setConnected := func(connected bool) {
 		if connected {
 			connect.Disable()
 			disconnect.Enable()
 			refresh.Enable()
 			filter.Enable()
+			add.Enable()
 		} else {
 			connect.Enable()
 			disconnect.Disable()
 			refresh.Disable()
 			filter.Disable()
+			add.Disable()
 		}
 
-		// Эти функции реализуем позднее
-		for _, button := range []*widget.Button{
-			add, edit, remove, exportPDF, chart,
-		} {
-			button.Disable()
-		}
+		clearSelection()
+
+		exportPDF.Disable()
+		chart.Disable()
 	}
 
-	// Форма подключения
+	// Форма подключения к базе данных
 	connect.OnTapped = func() {
 		host := widget.NewEntry()
 		host.SetText("localhost")
@@ -243,7 +275,7 @@ func main() {
 		d.Show()
 	}
 
-	// Отключение и очистка таблицы
+	// Отключение от базы данных
 	disconnect.OnTapped = func() {
 		database.Disconnect()
 
@@ -266,6 +298,77 @@ func main() {
 		)
 	}
 
+	// Добавление новой книги
+	add.OnTapped = func() {
+		if !database.IsConnected() {
+			return
+		}
+
+		showBookDialog(w, nil, func() {
+			filter.SetText("")
+			loadBooks()
+			table.ScrollToBottom()
+		})
+	}
+
+	// Изменение выбранной книги
+	edit.OnTapped = func() {
+		if selectedBook == nil {
+			dialog.ShowInformation(
+				"Внимание",
+				"Выберите книгу в таблице",
+				w,
+			)
+			return
+		}
+
+		book := *selectedBook
+
+		showBookDialog(w, &book, func() {
+			filter.SetText("")
+			loadBooks()
+		})
+	}
+
+	// Удаление выбранной книги
+	remove.OnTapped = func() {
+		if selectedBook == nil {
+			return
+		}
+
+		book := *selectedBook
+
+		dialog.ShowConfirm(
+			"Удаление книги",
+			fmt.Sprintf(
+				"Удалить книгу «%s»?",
+				book.Name,
+			),
+			func(ok bool) {
+				if !ok {
+					return
+				}
+
+				err := database.DeleteBook(book.ID)
+
+				if err != nil {
+					dialog.ShowError(err, w)
+					return
+				}
+
+				loadBooks()
+
+				dialog.ShowInformation(
+					"Удаление",
+					"Книга успешно удалена",
+					w,
+				)
+			},
+			w,
+		)
+	}
+
+	// Начальное состояние приложения
 	setConnected(false)
 
 	// Верхняя часть интерфейса
@@ -294,13 +397,14 @@ func main() {
 		),
 	)
 
-	// Главное окно
+	// Главное окно приложения
 	w.SetContent(
 		container.NewBorder(
 			top, bottom, nil, nil, table,
 		),
 	)
 
+	// Закрытие соединения при выходе
 	w.SetOnClosed(func() {
 		database.Disconnect()
 	})
