@@ -76,6 +76,7 @@ func main() {
 	edit := widget.NewButton("Изменить", nil)
 	remove := widget.NewButton("Удалить", nil)
 	exportPDF := widget.NewButton("Экспорт PDF", nil)
+	exportWord := widget.NewButton("Экспорт Word", nil)
 	chart := widget.NewButton("График", nil)
 
 	filter := widget.NewEntry()
@@ -83,14 +84,14 @@ func main() {
 
 	counter := widget.NewLabel("Записей: 0")
 
-	// Очистка выбранной записи
+	// Очистка выбора
 	clearSelection := func() {
 		selectedBook = nil
 		edit.Disable()
 		remove.Disable()
 	}
 
-	// Выбор книги в таблице
+	// Выбор записи
 	table.OnSelected = func(id widget.TableCellID) {
 		if !database.IsConnected() ||
 			id.Row == 0 ||
@@ -110,7 +111,19 @@ func main() {
 		clearSelection()
 	}
 
-	// Фильтрация книг по жанру
+	// Доступность экспорта
+	updateExportButtons := func() {
+		if database.IsConnected() &&
+			len(filteredBooks) > 0 {
+			exportPDF.Enable()
+			exportWord.Enable()
+		} else {
+			exportPDF.Disable()
+			exportWord.Disable()
+		}
+	}
+
+	// Фильтрация книг
 	applyFilter := func() {
 		value := strings.ToLower(
 			strings.TrimSpace(filter.Text),
@@ -136,13 +149,15 @@ func main() {
 			len(filteredBooks),
 			len(books),
 		))
+
+		updateExportButtons()
 	}
 
 	filter.OnChanged = func(value string) {
 		applyFilter()
 	}
 
-	// Загрузка данных из PostgreSQL
+	// Загрузка данных
 	loadBooks := func() {
 		result, err := database.GetBooks()
 
@@ -155,12 +170,11 @@ func main() {
 		applyFilter()
 	}
 
-	// Обновление таблицы
 	refresh.OnTapped = func() {
 		loadBooks()
 	}
 
-	// Управление доступностью элементов интерфейса
+	// Состояние подключения
 	setConnected := func(connected bool) {
 		if connected {
 			connect.Disable()
@@ -177,12 +191,11 @@ func main() {
 		}
 
 		clearSelection()
-
-		exportPDF.Disable()
+		updateExportButtons()
 		chart.Disable()
 	}
 
-	// Форма подключения к базе данных
+	// Подключение к PostgreSQL
 	connect.OnTapped = func() {
 		host := widget.NewEntry()
 		host.SetText("localhost")
@@ -275,7 +288,7 @@ func main() {
 		d.Show()
 	}
 
-	// Отключение от базы данных
+	// Отключение от PostgreSQL
 	disconnect.OnTapped = func() {
 		database.Disconnect()
 
@@ -298,7 +311,7 @@ func main() {
 		)
 	}
 
-	// Добавление новой книги
+	// Добавление книги
 	add.OnTapped = func() {
 		if !database.IsConnected() {
 			return
@@ -311,7 +324,7 @@ func main() {
 		})
 	}
 
-	// Изменение выбранной книги
+	// Изменение книги
 	edit.OnTapped = func() {
 		if selectedBook == nil {
 			dialog.ShowInformation(
@@ -330,7 +343,7 @@ func main() {
 		})
 	}
 
-	// Удаление выбранной книги
+	// Удаление книги
 	remove.OnTapped = func() {
 		if selectedBook == nil {
 			return
@@ -368,7 +381,20 @@ func main() {
 		)
 	}
 
-	// Начальное состояние приложения
+	// Экспорт PDF
+	exportPDF.OnTapped = func() {
+		showExportDialog(
+			w, filteredBooks, "pdf",
+		)
+	}
+
+	// Экспорт Word
+	exportWord.OnTapped = func() {
+		showExportDialog(
+			w, filteredBooks, "docx",
+		)
+	}
+
 	setConnected(false)
 
 	// Верхняя часть интерфейса
@@ -389,7 +415,7 @@ func main() {
 			4, add, edit, remove, refresh,
 		),
 		container.NewGridWithColumns(
-			2, exportPDF, chart,
+			3, exportWord, exportPDF, chart,
 		),
 		widget.NewSeparator(),
 		container.NewBorder(
@@ -397,14 +423,12 @@ func main() {
 		),
 	)
 
-	// Главное окно приложения
 	w.SetContent(
 		container.NewBorder(
 			top, bottom, nil, nil, table,
 		),
 	)
 
-	// Закрытие соединения при выходе
 	w.SetOnClosed(func() {
 		database.Disconnect()
 	})
