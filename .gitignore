@@ -1,0 +1,10 @@
+.env
+.env.*
+.DS_Store
+.vscode/
+build/
+bin/
+exports/
+*.app
+*.exe
+EOF
