@@ -22,18 +22,42 @@ func main() {
 		"Нет подключения к базе данных",
 	)
 
+	var books []database.Book
+	var filteredBooks []database.Book
+
+	// Таблица книг
 	table := widget.NewTable(
 		func() (int, int) {
-			return 1, 3
+			return len(filteredBooks) + 1, 3
 		},
 		func() fyne.CanvasObject {
 			return widget.NewLabel("")
 		},
 		func(id widget.TableCellID, obj fyne.CanvasObject) {
-			headers := []string{
-				"ID", "Название книги", "Жанр",
+			label := obj.(*widget.Label)
+
+			if id.Row == 0 {
+				headers := []string{
+					"ID", "Название книги", "Жанр",
+				}
+				label.TextStyle = fyne.TextStyle{
+					Bold: true,
+				}
+				label.SetText(headers[id.Col])
+				return
 			}
-			obj.(*widget.Label).SetText(headers[id.Col])
+
+			label.TextStyle = fyne.TextStyle{}
+			book := filteredBooks[id.Row-1]
+
+			switch id.Col {
+			case 0:
+				label.SetText(strconv.Itoa(book.ID))
+			case 1:
+				label.SetText(book.Name)
+			case 2:
+				label.SetText(book.Cat)
+			}
 		},
 	)
 
@@ -41,6 +65,7 @@ func main() {
 	table.SetColumnWidth(1, 470)
 	table.SetColumnWidth(2, 220)
 
+	// Кнопки управления
 	connect := widget.NewButton("Подключиться", nil)
 	disconnect := widget.NewButton("Отключиться", nil)
 	refresh := widget.NewButton("Обновить", nil)
@@ -53,25 +78,79 @@ func main() {
 	filter := widget.NewEntry()
 	filter.SetPlaceHolder("Введите жанр книги")
 
+	counter := widget.NewLabel("Записей: 0")
+
+	// Фильтрация книг
+	applyFilter := func() {
+		value := strings.ToLower(
+			strings.TrimSpace(filter.Text),
+		)
+
+		filteredBooks = nil
+
+		for _, book := range books {
+			category := strings.ToLower(book.Cat)
+
+			if value == "" ||
+				strings.Contains(category, value) {
+				filteredBooks = append(filteredBooks, book)
+			}
+		}
+
+		table.UnselectAll()
+		table.Refresh()
+
+		counter.SetText(fmt.Sprintf(
+			"Записей: %d из %d",
+			len(filteredBooks),
+			len(books),
+		))
+	}
+
+	filter.OnChanged = func(value string) {
+		applyFilter()
+	}
+
+	// Загрузка данных из PostgreSQL
+	loadBooks := func() {
+		result, err := database.GetBooks()
+
+		if err != nil {
+			dialog.ShowError(err, w)
+			return
+		}
+
+		books = result
+		applyFilter()
+	}
+
+	refresh.OnTapped = func() {
+		loadBooks()
+	}
+
+	// Управление доступностью кнопок
 	setConnected := func(connected bool) {
 		if connected {
 			connect.Disable()
 			disconnect.Enable()
+			refresh.Enable()
+			filter.Enable()
 		} else {
 			connect.Enable()
 			disconnect.Disable()
+			refresh.Disable()
+			filter.Disable()
 		}
 
-		// Остальные функции добавим позднее.
+		// Эти функции реализуем позднее
 		for _, button := range []*widget.Button{
-			refresh, add, edit, remove,
-			exportPDF, chart,
+			add, edit, remove, exportPDF, chart,
 		} {
 			button.Disable()
 		}
-		filter.Disable()
 	}
 
+	// Форма подключения
 	connect.OnTapped = func() {
 		host := widget.NewEntry()
 		host.SetText("localhost")
@@ -118,6 +197,7 @@ func main() {
 				}
 
 				portNumber, err := strconv.Atoi(port.Text)
+
 				if err != nil ||
 					portNumber < 1 ||
 					portNumber > 65535 {
@@ -137,6 +217,7 @@ func main() {
 				}
 
 				err = database.Connect(cfg)
+
 				if err != nil {
 					dialog.ShowError(err, w)
 					return
@@ -162,8 +243,16 @@ func main() {
 		d.Show()
 	}
 
+	// Отключение и очистка таблицы
 	disconnect.OnTapped = func() {
 		database.Disconnect()
+
+		books = nil
+		filteredBooks = nil
+
+		filter.SetText("")
+		applyFilter()
+
 		setConnected(false)
 
 		status.SetText(
@@ -179,6 +268,7 @@ func main() {
 
 	setConnected(false)
 
+	// Верхняя часть интерфейса
 	top := container.NewVBox(
 		container.NewHBox(connect, disconnect),
 		widget.NewSeparator(),
@@ -190,6 +280,7 @@ func main() {
 		),
 	)
 
+	// Нижняя часть интерфейса
 	bottom := container.NewVBox(
 		container.NewGridWithColumns(
 			4, add, edit, remove, refresh,
@@ -198,9 +289,12 @@ func main() {
 			2, exportPDF, chart,
 		),
 		widget.NewSeparator(),
-		status,
+		container.NewBorder(
+			nil, nil, status, counter,
+		),
 	)
 
+	// Главное окно
 	w.SetContent(
 		container.NewBorder(
 			top, bottom, nil, nil, table,
